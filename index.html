@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Habit Streak Tracker</title>
+<style>
+  :root {
+    --bg: #0b1512;
+    --panel: #101d18;
+    --accent: #34d399;
+    --accent-soft: #34d39922;
+    --text: #eafaf2;
+    --muted: #7fa695;
+    --border: #1e3128;
+    --danger: #f87171;
+    --flame: #fb923c;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background: radial-gradient(circle at 15% -10%, #12261d, var(--bg) 60%);
+    color: var(--text);
+    font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+    padding: 24px;
+  }
+  .card {
+    width: 100%;
+    max-width: 480px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 18px;
+    padding: 28px;
+    box-shadow: 0 20px 60px -20px rgba(0,0,0,0.6);
+  }
+  .top { text-align: center; margin-bottom: 20px; }
+  .top .ar { font-size: 15px; color: var(--accent); margin-bottom: 4px; }
+  .top h1 { font-size: 21px; margin: 0 0 4px; }
+  .top .subtitle { font-size: 12.5px; color: var(--muted); }
+
+  .add-form { display: flex; gap: 8px; margin-bottom: 20px; }
+  .add-form input {
+    flex: 1;
+    padding: 10px 12px;
+    background: #0e1a15;
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    color: var(--text);
+    font-size: 14px;
+  }
+  .add-form button {
+    padding: 10px 16px;
+    background: var(--accent);
+    color: #06231a;
+    border: none;
+    border-radius: 9px;
+    font-size: 14px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+
+  .habits { display: flex; flex-direction: column; gap: 12px; }
+  .habit {
+    background: #0e1a15;
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 16px;
+  }
+  .habit-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    margin-bottom: 12px;
+  }
+  .habit-name { font-size: 15px; font-weight: 700; }
+  .habit-streaks { font-size: 12px; color: var(--muted); margin-top: 3px; }
+  .habit-streaks .flame { color: var(--flame); font-weight: 700; }
+  .habit-streaks .best { color: var(--accent); font-weight: 700; }
+
+  .habit-actions { display: flex; gap: 6px; }
+  .check-btn {
+    padding: 7px 12px;
+    border-radius: 8px;
+    border: 1px solid var(--accent);
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-size: 12.5px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .check-btn.done {
+    background: var(--accent);
+    color: #06231a;
+  }
+  .delete-habit-btn {
+    background: none;
+    border: none;
+    color: var(--danger);
+    font-size: 16px;
+    cursor: pointer;
+    padding: 2px 6px;
+  }
+
+  .heatmap {
+    display: grid;
+    grid-template-columns: repeat(30, 1fr);
+    gap: 3px;
+  }
+  .day-cell {
+    aspect-ratio: 1;
+    border-radius: 3px;
+    background: #16241d;
+    border: 1px solid var(--border);
+  }
+  .day-cell.filled { background: var(--accent); border-color: var(--accent); }
+  .day-cell.today { outline: 1px solid var(--text); outline-offset: 1px; }
+
+  .empty-note { text-align: center; color: var(--muted); font-size: 13px; padding: 20px 0; }
+
+  footer { margin-top: 20px; text-align: center; font-size: 11px; color: var(--muted); }
+</style>
+</head>
+<body>
+  <div class="card">
+    <div class="top">
+      <div class="ar">الحمد لله</div>
+      <h1>🔥 Habit Streak Tracker</h1>
+      <div class="subtitle">Build consistency, one day at a time</div>
+    </div>
+
+    <div class="add-form">
+      <input type="text" id="habitInput" placeholder="e.g. Read Qur'an, Gym, Job applications" />
+      <button id="addHabitBtn">Add</button>
+    </div>
+
+    <div class="habits" id="habits">
+      <div class="empty-note">No habits yet — add your first one above.</div>
+    </div>
+
+    <footer>Stored locally on this device/browser only.</footer>
+  </div>
+
+<script>
+  const STORAGE_KEY = 'habit_tracker_data_v1';
+  const habitInput = document.getElementById('habitInput');
+  const addHabitBtn = document.getElementById('addHabitBtn');
+  const habitsEl = document.getElementById('habits');
+
+  function todayStr() {
+    return new Date().toISOString().slice(0, 10);
+  }
+
+  function dateStrDaysAgo(n) {
+    const d = new Date();
+    d.setDate(d.getDate() - n);
+    return d.toISOString().slice(0, 10);
+  }
+
+  function loadHabits() {
+    try {
+      return JSON.parse(localStorage.getItem(STORAGE_KEY)) || [];
+    } catch {
+      return [];
+    }
+  }
+
+  function saveHabits(habits) {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(habits));
+  }
+
+  let habits = loadHabits();
+
+  function calcStreaks(checkins) {
+    // Current streak: consecutive days ending today or yesterday
+    let current = 0;
+    let cursor = new Date();
+    // if today not checked, start counting from yesterday (streak not broken until day ends)
+    if (!checkins[todayStr()]) {
+      cursor.setDate(cursor.getDate() - 1);
+    }
+    while (checkins[cursor.toISOString().slice(0, 10)]) {
+      current++;
+      cursor.setDate(cursor.getDate() - 1);
+    }
+
+    // Longest streak: scan all dates
+    const dates = Object.keys(checkins).filter(d => checkins[d]).sort();
+    let longest = 0, run = 0, prev = null;
+    for (const d of dates) {
+      if (prev) {
+        const diff = (new Date(d) - new Date(prev)) / 86400000;
+        run = diff === 1 ? run + 1 : 1;
+      } else {
+        run = 1;
+      }
+      longest = Math.max(longest, run);
+      prev = d;
+    }
+
+    return { current, longest: Math.max(longest, current) };
+  }
+
+  function render() {
+    habitsEl.innerHTML = '';
+    if (habits.length === 0) {
+      habitsEl.innerHTML = '<div class="empty-note">No habits yet — add your first one above.</div>';
+      return;
+    }
+
+    habits.forEach(habit => {
+      const { current, longest } = calcStreaks(habit.checkins);
+      const isDoneToday = !!habit.checkins[todayStr()];
+
+      const el = document.createElement('div');
+      el.className = 'habit';
+      el.innerHTML = `
+        <div class="habit-head">
+          <div>
+            <div class="habit-name">${habit.name}</div>
+            <div class="habit-streaks">
+              <span class="flame">🔥 ${current} day${current === 1 ? '' : 's'}</span>
+              &nbsp;·&nbsp; Best: <span class="best">${longest}</span>
+            </div>
+          </div>
+          <div class="habit-actions">
+            <button class="check-btn ${isDoneToday ? 'done' : ''}" data-id="${habit.id}">
+              ${isDoneToday ? '✓ Done today' : 'Mark today'}
+            </button>
+            <button class="delete-habit-btn" data-id="${habit.id}" title="Delete habit">✕</button>
+          </div>
+        </div>
+        <div class="heatmap">
+          ${Array.from({ length: 30 }, (_, i) => {
+            const d = dateStrDaysAgo(29 - i);
+            const filled = habit.checkins[d];
+            const isToday = d === todayStr();
+            return `<div class="day-cell ${filled ? 'filled' : ''} ${isToday ? 'today' : ''}" title="${d}"></div>`;
+          }).join('')}
+        </div>
+      `;
+      habitsEl.appendChild(el);
+    });
+
+    habitsEl.querySelectorAll('.check-btn').forEach(btn => {
+      btn.addEventListener('click', () => toggleToday(btn.dataset.id));
+    });
+    habitsEl.querySelectorAll('.delete-habit-btn').forEach(btn => {
+      btn.addEventListener('click', () => deleteHabit(btn.dataset.id));
+    });
+  }
+
+  function toggleToday(id) {
+    const habit = habits.find(h => h.id === id);
+    if (!habit) return;
+    const t = todayStr();
+    if (habit.checkins[t]) {
+      delete habit.checkins[t];
+    } else {
+      habit.checkins[t] = true;
+    }
+    saveHabits(habits);
+    render();
+  }
+
+  function deleteHabit(id) {
+    if (!confirm('Delete this habit and all its history?')) return;
+    habits = habits.filter(h => h.id !== id);
+    saveHabits(habits);
+    render();
+  }
+
+  addHabitBtn.addEventListener('click', () => {
+    const name = habitInput.value.trim();
+    if (!name) return;
+    habits.push({ id: Date.now().toString(), name, checkins: {} });
+    saveHabits(habits);
+    habitInput.value = '';
+    render();
+  });
+
+  habitInput.addEventListener('keydown', e => {
+    if (e.key === 'Enter') addHabitBtn.click();
+  });
+
+  render();
+</script>
+</body>
+</html>
